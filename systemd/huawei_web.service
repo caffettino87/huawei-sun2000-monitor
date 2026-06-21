@@ -1,0 +1,16 @@
+[Unit]
+Description=Huawei SUN2000 WebUI Modbus live (porta 18090)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/huawei-monitor
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/huawei-sun2000-monitor/web
+ExecStart=/usr/bin/python3 /opt/huawei-sun2000-monitor/web/app.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

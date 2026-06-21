@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUN2000 · Contatore di rete</title>
+<style>
+  /* font distintivi con fallback robusti se il device è offline */
+  @import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
+  :root{
+    --bg:#070a0f; --panel:#0e131c; --panel2:#121a26; --panelhi:#16202e;
+    --edge:#1d2735; --edge2:#2b3a4e;
+    --txt:#eaf1f8; --dim:#7a8699; --dimmer:#475262;
+    --imp:#ffab3d; --imp-soft:#ffc878;      /* importazione */
+    --exp:#3ee08a; --exp-soft:#8cf0bb;       /* esportazione */
+    --pa:#ff8a3d; --pb:#ffd24a; --pc:#4ac8ea;/* fasi L1 L2 L3 */
+    --cy:#4ac8ea; --warn:#e6b450; --red:#ff5d5d; --grn:#3ee08a;
+    --mono:"IBM Plex Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:"Sora",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    font-family:var(--sans);color:var(--txt);min-height:100vh;letter-spacing:.005em;
+    background:
+      radial-gradient(1200px 560px at 82% -10%,#13243a 0%,transparent 60%),
+      radial-gradient(900px 620px at 4% 112%,#1a1408 0%,transparent 55%),
+      var(--bg);
+    background-attachment:fixed;position:relative;overflow-x:hidden;
+  }
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.035;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.45;
+    background-image:linear-gradient(var(--edge) 1px,transparent 1px),linear-gradient(90deg,var(--edge) 1px,transparent 1px);
+    background-size:48px 48px;mask-image:radial-gradient(circle at 50% 22%,#000 0%,transparent 78%);
+    -webkit-mask-image:radial-gradient(circle at 50% 22%,#000 0%,transparent 78%);}
+  .wrap{position:relative;z-index:1;max-width:1140px;margin:0 auto;padding:28px 22px 54px}
+
+  /* ---------- header ---------- */
+  header{display:flex;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--edge)}
+  .mark{width:44px;height:44px;border-radius:12px;flex:none;position:relative;
+    background:conic-gradient(from 210deg,#ff7a1a,#ffb454,#ff7a1a);
+    box-shadow:0 0 0 1px #ffae5933,0 8px 26px -8px #ff8a2c77;display:grid;place-items:center}
+  .mark::after{content:"";width:14px;height:14px;border-radius:50%;background:#080b10;box-shadow:0 0 0 3px #ffb45433}
+  .id h1{font-size:16px;letter-spacing:.01em;font-weight:700}
+  .id h1 b{color:var(--imp);font-weight:800}
+  .id p{font-size:11.5px;color:var(--dim);margin-top:3px;letter-spacing:.05em}
+  .live{margin-left:auto;display:flex;align-items:center;gap:16px}
+  .clock{font-family:var(--mono);font-size:12px;color:var(--dim);text-align:right;line-height:1.5}
+  .clock b{display:block;color:var(--txt);font-size:13px}
+  .badge{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:600;letter-spacing:.04em;
+    padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--edge2);font-family:var(--mono)}
+  .led{width:9px;height:9px;border-radius:50%;background:var(--dimmer);transition:.4s;flex:none}
+  .led.ok{background:var(--grn);box-shadow:0 0 12px var(--grn);animation:pulse 2s infinite}
+  .led.stale{background:var(--warn);box-shadow:0 0 12px var(--warn)}
+  .led.err{background:var(--red);box-shadow:0 0 12px var(--red)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--edge);
+    border-radius:18px;padding:22px;position:relative;overflow:hidden}
+  .tag{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:600}
+
+  /* ---------- bilancio import/export ---------- */
+  .balance{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+  .bcard{padding:24px 24px 22px}
+  .bcard .top{display:flex;align-items:center;gap:11px}
+  .bcard .ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none;
+    font-family:var(--mono);font-weight:700;font-size:17px}
+  .bcard.imp .ic{color:var(--imp);background:#ffab3d18;box-shadow:inset 0 0 0 1px #ffab3d40}
+  .bcard.exp .ic{color:var(--exp);background:#3ee08a16;box-shadow:inset 0 0 0 1px #3ee08a40}
+  .bcard .lbl{font-size:15px;font-weight:700;letter-spacing:.01em}
+  .bcard.imp .lbl{color:var(--imp-soft)} .bcard.exp .lbl{color:var(--exp-soft)}
+  .bcard .sub{font-size:11px;color:var(--dim);margin-top:1px;letter-spacing:.02em}
+  .odo{display:flex;align-items:flex-end;gap:12px;margin-top:20px}
+  .odo .digits{display:flex;gap:3px}
+  .cell{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;font-size:clamp(26px,4.4vw,38px);
+    background:#0b1119;border:1px solid var(--edge);border-radius:6px;padding:5px 9px;min-width:34px;text-align:center;
+    box-shadow:inset 0 1px 0 #ffffff0a,inset 0 -10px 16px -10px #000}
+  .cell.dot{background:none;border:none;padding:5px 1px;min-width:auto;box-shadow:none}
+  .bcard.imp .cell{color:var(--imp)} .bcard.exp .cell{color:var(--exp)}
+  .odo .u{font-family:var(--mono);font-size:15px;color:var(--dim);padding-bottom:9px}
+  .bcard .foot{margin-top:16px;padding-top:13px;border-top:1px solid var(--edge);
+    font-family:var(--mono);font-size:11px;color:var(--dimmer);display:flex;justify-content:space-between;gap:10px}
+  .bcard .foot b{color:var(--dim);font-weight:500}
+
+  /* ---------- potenza istantanea ---------- */
+  .power{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:16px}
+  .pwr-top{display:flex;align-items:center;justify-content:space-between}
+  .lbadge{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .readout{font-family:var(--mono);font-variant-numeric:tabular-nums;line-height:.95;margin-top:14px}
+  .readout .num{font-size:clamp(46px,8.5vw,80px);font-weight:600;letter-spacing:-.02em;transition:color .4s}
+  .readout .u{font-size:23px;color:var(--dim);margin-left:9px;font-weight:500}
+  .readout.pos .num{color:var(--exp);text-shadow:0 0 36px #3ee08a33}
+  .readout.neg .num{color:var(--imp);text-shadow:0 0 36px #ffab3d33}
+  .dir{margin-top:12px;font-size:13px;font-weight:600;letter-spacing:.02em;font-family:var(--mono);
+    display:inline-flex;align-items:center;gap:8px;padding:5px 13px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--edge);color:var(--dim);transition:.3s}
+  .dir.pos{color:var(--exp-soft);border-color:#3ee08a4d;background:#3ee08a12}
+  .dir.neg{color:var(--imp-soft);border-color:#ffab3d4d;background:#ffab3d12}
+  .flowwrap{margin-top:20px}
+  .ends{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;
+    letter-spacing:.04em;color:var(--dimmer);margin-bottom:7px}
+  .ends b{color:var(--dim);font-weight:500}
+  .flow{height:8px;border-radius:5px;position:relative;overflow:hidden;background:#0c131c;border:1px solid var(--edge)}
+  .flow .bar{position:absolute;top:0;bottom:0;left:50%;width:0;transition:width .6s cubic-bezier(.3,1,.4,1),right .6s,left .6s}
+  .flow.pos .bar{left:50%;background:linear-gradient(90deg,#3ee08a55,var(--exp))}
+  .flow.neg .bar{right:50%;background:linear-gradient(270deg,#ffab3d55,var(--imp))}
+  .flow .mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--edge2);transform:translateX(-.5px)}
+  .flow .stream{position:absolute;inset:0;opacity:.5;
+    background:repeating-linear-gradient(90deg,transparent 0 9px,#ffffff55 9px 11px);animation:str 1s linear infinite}
+  .flow.idle .stream{display:none} .flow.neg .stream{animation-direction:reverse}
+  @keyframes str{to{background-position:20px 0}}
+  .note{margin-top:16px;font-size:11px;line-height:1.5;color:var(--dim);
+    border-left:2px solid var(--edge2);padding-left:11px}
+  .note b{color:var(--imp-soft);font-weight:600}
+
+  /* hero potenza: layout dominante */
+  .hero-power{margin-top:22px}
+  .hp-head{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:6px}
+  .readout.big{margin-top:2px}
+  .readout.big .num{font-size:clamp(56px,12vw,120px)}
+  .readout.big .u{font-size:28px}
+  .hp-head .dir{margin-top:14px}
+
+  /* ----- schema inverter <-> rete ----- */
+  .diagram{display:flex;align-items:flex-start;justify-content:center;gap:18px;margin:30px auto 8px;max-width:760px}
+  .node{display:flex;flex-direction:column;align-items:center;gap:10px;flex:none;width:130px;padding-top:6px}
+  .node .iconbox{width:90px;height:90px;border-radius:20px;display:grid;place-items:center;position:relative;
+    background:radial-gradient(120% 120% at 50% 0%,#18222f,#10161f);
+    border:1px solid var(--edge2);box-shadow:inset 0 1px 0 #ffffff0d,0 10px 26px -16px #000}
+  .node svg{width:50px;height:50px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+  .node.inv{color:var(--cy)} .node.inv .iconbox{box-shadow:inset 0 0 0 1px #4ac8ea33,0 10px 26px -16px #000}
+  .node.grid{color:var(--imp-soft)} .node.grid .iconbox{box-shadow:inset 0 0 0 1px #ffab3d33,0 10px 26px -16px #000}
+  .node .nlabel{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--txt);font-weight:600}
+  .node .nval{font-family:var(--mono);font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+  .link{flex:1;align-self:center;height:74px;position:relative;min-width:120px;margin-top:-26px}
+  .track{position:absolute;left:0;right:0;top:50%;height:5px;border-radius:4px;transform:translateY(-50%);
+    background:#0c131c;border:1px solid var(--edge);transition:box-shadow .4s}
+  .link.pos .track{box-shadow:0 0 16px -2px #3ee08a55}
+  .link.neg .track{box-shadow:0 0 16px -2px #ffab3d55}
+  .dots{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:14px}
+  .dots i{position:absolute;top:50%;width:9px;height:9px;border-radius:50%;margin-top:-4.5px;left:-6%;
+    animation:dotMove var(--spd,1.65s) linear infinite;background:var(--dimmer)}
+  .link.pos .dots i{background:var(--exp);box-shadow:0 0 9px var(--exp)}
+  .link.neg .dots i{background:var(--imp);box-shadow:0 0 9px var(--imp);animation-direction:reverse}
+  .link.idle .dots i{animation-play-state:paused;opacity:.18}
+  @keyframes dotMove{from{left:-6%}to{left:106%}}
+  .link .arrow{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:0;height:0;
+    filter:drop-shadow(0 0 6px currentColor)}
+  .link.pos .arrow{color:var(--exp);border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:14px solid currentColor}
+  .link.neg .arrow{color:var(--imp);border-top:9px solid transparent;border-bottom:9px solid transparent;border-right:14px solid currentColor}
+  .link.idle .arrow{display:none}
+
+  /* riga statistiche di contorno */
+  .statrow{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;margin-top:26px;
+    background:var(--edge);border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+  .cst{background:var(--panel);padding:15px 16px;display:flex;flex-direction:column;gap:7px}
+  .cst .k{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  .cst .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:24px;font-weight:600}
+  .cst .v small{font-size:13px;color:var(--dim);margin-left:4px;font-weight:400}
+  @media(max-width:820px){
+    .diagram{gap:10px}.node{width:104px}.node .iconbox{width:74px;height:74px}.node svg{width:40px;height:40px}
+    .link{margin-top:-22px}.statrow{grid-template-columns:repeat(2,1fr)}
+  }
+
+  .side{display:flex;flex-direction:column;gap:0}
+  .side .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--edge)}
+  .side .row:last-child{border-bottom:none;padding-bottom:0}
+  .side .row:first-child{padding-top:4px}
+  .side .k{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  .side .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:26px;font-weight:600}
+  .side .v small{font-size:13px;color:var(--dim);margin-left:4px;font-weight:400}
+
+  /* ---------- per fase ---------- */
+  .grid2{display:grid;grid-template-columns:1.45fr 1fr;gap:16px;margin-top:16px}
+  .lbt{width:100%;border-collapse:collapse;margin-top:16px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .lbt th,.lbt td{padding:9px 6px;text-align:right;font-size:19px;font-weight:600}
+  .lbt thead th{font-size:11px;letter-spacing:.08em;color:var(--dim);font-weight:600;border-bottom:1px solid var(--edge)}
+  .lbt thead th:nth-child(2){color:var(--pa)}.lbt thead th:nth-child(3){color:var(--pb)}.lbt thead th:nth-child(4){color:var(--pc)}
+  .lbt tbody tr+tr td{border-top:1px solid #ffffff07}
+  .lbt td.k{text-align:left;font-family:var(--sans);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);font-weight:500}
+  .lbt td.uu{font-size:11px;color:var(--dimmer);text-align:left;padding-left:3px}
+  .vnote{font-family:var(--mono);font-size:10.5px;color:var(--dimmer);margin-top:10px}
+
+  .invstat{display:flex;align-items:center;gap:10px;margin-top:14px;font-family:var(--mono);font-size:14px;font-weight:600}
+  .icol{display:flex;flex-direction:column;gap:0;margin-top:8px}
+  .icol .row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--edge)}
+  .icol .row:last-child{border-bottom:none}
+  .icol .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .icol .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:19px;font-weight:600}
+  .icol .v small{font-size:12px;color:var(--dim);margin-left:3px;font-weight:400}
+
+  /* ---------- footer ---------- */
+  footer{margin-top:26px;padding-top:18px;border-top:1px solid var(--edge);
+    display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  footer .k{color:var(--dimmer);text-transform:uppercase;letter-spacing:.09em;margin-right:6px}
+  .xchk{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px dashed var(--edge2);
+    border-radius:999px;color:var(--cy);font-size:10.5px;letter-spacing:.03em}
+  .err{color:var(--red)}
+
+  .flash{animation:fl .8s ease}
+  @keyframes fl{0%{color:var(--imp-soft)}100%{}}
+  .rise{opacity:0;transform:translateY(15px);animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards}
+  .d1{animation-delay:.05s}.d2{animation-delay:.12s}.d3{animation-delay:.19s}
+  .d4{animation-delay:.26s}.d5{animation-delay:.33s}.d6{animation-delay:.4s}
+  @keyframes rise{to{opacity:1;transform:none}}
+
+  @media(max-width:820px){
+    .balance,.power,.grid2{grid-template-columns:1fr}
+    .live{flex-direction:column;align-items:flex-end;gap:8px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="rise">
+    <div class="mark"></div>
+    <div class="id">
+      <h1>HUAWEI SUN2000 · <b>Contatore di rete</b></h1>
+      <p>Misura trifase 400 V al punto di scambio · live Modbus</p>
+    </div>
+    <div class="live">
+      <div class="clock"><b id="now">--:--:--</b><span id="age">— s</span></div>
+      <div class="badge"><span id="led" class="led"></span><span id="statusTxt">CONNESSIONE…</span></div>
+    </div>
+  </header>
+
+  <!-- ===== HERO: POTENZA ATTIVA AL CONTATORE ===== -->
+  <section class="hero-power rise d1">
+    <div class="panel hp">
+      <div class="pwr-top">
+        <span class="tag">Potenza attiva al contatore · <b style="color:var(--exp)">LIVE</b></span>
+        <span class="lbadge"><span id="pLed" class="led"></span><span id="pAge">— s · 6607</span></span>
+      </div>
+      <div class="hp-head">
+        <div id="pReadout" class="readout big"><span class="num" id="pNum">—</span><span class="u">W</span></div>
+        <div id="pDir" class="dir">—</div>
+      </div>
+
+      <!-- schema flusso: inverter <-> rete con pallini in movimento -->
+      <div class="diagram">
+        <div class="node inv">
+          <div class="iconbox">
+            <svg viewBox="0 0 48 48" aria-label="inverter">
+              <rect x="7" y="9" width="34" height="30" rx="5"/>
+              <path d="M13 25c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/>
+              <path d="M14 34h6M28 34h6"/>
+            </svg>
+          </div>
+          <div class="nlabel">Inverter</div>
+          <div class="nval"><span id="nPv">—</span> W FV</div>
+        </div>
+
+        <div id="pLink" class="link idle">
+          <div class="track"></div>
+          <div class="dots" id="dots"></div>
+          <div class="arrow"></div>
+        </div>
+
+        <div class="node grid">
+          <div class="iconbox">
+            <svg viewBox="0 0 48 48" aria-label="rete">
+              <path d="M24 6 16 42M24 6 32 42"/>
+              <path d="M20 6h8"/>
+              <path d="M14 18h20M16 27h16M18 35h12"/>
+              <path d="M24 6 18 18M24 6 30 18M21 18 27 27M27 18 21 27"/>
+            </svg>
+          </div>
+          <div class="nlabel">Rete</div>
+          <div class="nval"><span id="nGrid">—</span> W</div>
+        </div>
+      </div>
+
+      <div class="statrow">
+        <div class="cst"><span class="k">Frequenza</span><span class="v"><span id="mHz">—</span><small>Hz</small></span></div>
+        <div class="cst"><span class="k">Fattore di potenza</span><span class="v" id="mPf">—</span></div>
+        <div class="cst"><span class="k">Potenza reattiva</span><span class="v"><span id="mQ">—</span><small>var</small></span></div>
+        <div class="cst"><span class="k">Stato contatore</span><span class="v" id="mStat" style="font-size:16px">—</span></div>
+      </div>
+
+      <div class="note">Valore <b>netto</b> al punto di scambio: il contatore misura il verso della corrente.
+        Sulla stessa linea immette anche un secondo inverter, quindi questa è la misura dell'intero scambio con la rete, non del solo SUN2000.</div>
+    </div>
+  </section>
+
+  <!-- ===== PER FASE + INVERTER ===== -->
+  <section class="grid2">
+    <div class="panel rise d5">
+      <span class="tag">Dettaglio per fase · live</span>
+      <table class="lbt">
+        <thead><tr><th></th><th>L1</th><th>L2</th><th>L3</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Potenza</td><td id="mpa">—</td><td id="mpb">—</td><td id="mpc">—</td><td class="uu">W</td></tr>
+          <tr><td class="k">Corrente</td><td id="mia">—</td><td id="mib">—</td><td id="mic">—</td><td class="uu">A</td></tr>
+          <tr><td class="k">Tensione</td><td id="mvab">—</td><td id="mvbc">—</td><td id="mvca">—</td><td class="uu">V</td></tr>
+        </tbody>
+      </table>
+      <div class="vnote">Tensione concatenata: L1-L2 · L2-L3 · L3-L1</div>
+    </div>
+    <div class="panel rise d6">
+      <span class="tag">Inverter · fotovoltaico</span>
+      <div class="invstat"><span id="mInvLed" class="led"></span><span id="mInv">—</span></div>
+      <div class="icol">
+        <div class="row"><span class="k">Potenza FV</span><span class="v"><span id="mPv">—</span><small>W</small></span></div>
+        <div class="row"><span class="k">Resa oggi</span><span class="v"><span id="mYd">—</span><small>kWh</small></span></div>
+        <div class="row"><span class="k">Resa totale</span><span class="v"><span id="mYt">—</span><small>kWh</small></span></div>
+        <div class="row"><span class="k">Temperatura</span><span class="v"><span id="mT">—</span><small>°C</small></span></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="rise d6">
+    <span><span class="k">modello</span><span id="fModel">—</span></span>
+    <span><span class="k">s/n</span><span id="fSn">—</span></span>
+    <span><span class="k">sorgente</span>Modbus TCP · 192.168.200.1:6607</span>
+    <span><span class="k">aggiorna</span>ogni 2 s</span>
+    <span id="fErr" class="err"></span>
+  </footer>
+
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const last={};
+function nf(x,d){return (x==null||isNaN(x))?'—':Number(x).toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d});}
+function setVal(id,txt){
+  const el=$('#'+id); if(!el)return;
+  if(last[id]!==txt && last[id]!==undefined){el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');}
+  last[id]=txt; el.textContent=txt;
+}
+function odometer(container,value){
+  if(value==null||isNaN(value))return;
+  const s=nf(value,2), wrap=$(container), chars=s.split('');
+  if(wrap.childElementCount!==chars.length){
+    wrap.innerHTML=chars.map(c=>`<span class="cell ${/[.,]/.test(c)?'dot':''}">${c}</span>`).join('');
+  } else {
+    [...wrap.children].forEach((cell,i)=>{ if(cell.textContent!==chars[i]){cell.textContent=chars[i];
+      cell.classList.remove('flash');void cell.offsetWidth;cell.classList.add('flash');}});
+  }
+}
+
+// genera i pallini animati del collegamento inverter <-> rete
+$('#dots').innerHTML = Array.from({length:6},(_,i)=>
+  `<i style="animation-delay:${(-i*0.275).toFixed(3)}s"></i>`).join('');
+
+// ===== LIVE Modbus (/api/meter) — sorgente principale =====
+async function meterTick(){
+  $('#now').textContent=new Date().toLocaleTimeString('it-IT');
+  let m;
+  try{ m=await (await fetch('/api/meter',{cache:'no-store'})).json(); }
+  catch(e){ $('#led').className='led err'; $('#statusTxt').textContent='UI OFFLINE';
+            $('#pLed').className='led err'; return; }
+
+  const fresh = m.ok && m.age_s!=null && m.age_s<15;
+  const cls = fresh?'ok':(m.ok?'stale':'err');
+  const txt = fresh?'LIVE':(m.ok?'NON RECENTE':'METER OFFLINE');
+  $('#led').className='led '+cls; $('#statusTxt').textContent=txt;
+  $('#pLed').className='led '+cls;
+  $('#age').textContent = m.age_s!=null ? Math.round(m.age_s)+'s fa' : '— s';
+  $('#pAge').textContent = (m.age_s!=null?Math.round(m.age_s):'—')+'s · 6607';
+  $('#fErr').textContent = (!m.ok && m.error) ? ('⚠ '+m.error) : '';
+  $('#fModel').textContent=m.model||'—';
+  $('#fSn').textContent=m.serial||'—';
+  if(m.p_grid_w===undefined) return;
+
+  // potenza istantanea: il contatore misura il verso della corrente -> il segno È la direzione.
+  // + = esportazione/immissione · - = importazione/prelievo (confermato vs contatori e_export/e_import)
+  const p=m.p_grid_w;
+  setVal('pNum',(p>0?'+':'')+nf(p,0));
+  $('#pReadout').className='readout big '+(p>0?'pos':p<0?'neg':'');
+  const dir=$('#pDir');
+  dir.className='dir '+(p>0?'pos':p<0?'neg':'');
+  dir.textContent = p>0?'▲ esportazione · immissione in rete' : p<0?'▼ importazione · prelievo dalla rete' : '■ scambio bilanciato';
+
+  // schema inverter <-> rete: pallini verso la rete (export) o verso l'inverter (import)
+  const link=$('#pLink');
+  link.className='link '+(p>0?'pos':p<0?'neg':'idle');
+  // velocità pallini proporzionale alla potenza (più veloci con più flusso)
+  const spd=Math.max(0.7,2.4-Math.min(1.7,Math.abs(p)/(m.rated_w||4000)*1.7));
+  $('#dots').style.setProperty('--spd',spd+'s');
+  setVal('nPv',nf(m.pv_power_w,0));
+  setVal('nGrid',nf(Math.abs(p),0));
+
+  setVal('mHz',nf(m.freq_hz,2));
+  setVal('mPf',nf(m.power_factor,3));
+  setVal('mQ',(m.q_grid_var>0?'+':'')+nf(m.q_grid_var,0));
+  setVal('mStat',m.meter_status||'—');
+
+  setVal('mpa',nf(m.p_a,0)); setVal('mpb',nf(m.p_b,0)); setVal('mpc',nf(m.p_c,0));
+  setVal('mia',nf(m.i_a,2)); setVal('mib',nf(m.i_b,2)); setVal('mic',nf(m.i_c,2));
+  setVal('mvab',nf(m.v_ab,1)); setVal('mvbc',nf(m.v_bc,1)); setVal('mvca',nf(m.v_ca,1));
+
+  const standby=/standby|no irradiation/i.test(m.inv_status||'');
+  $('#mInvLed').className='led '+(m.pv_power_w>0?'ok':standby?'stale':'');
+  $('#mInv').textContent=m.inv_status||'—';
+  setVal('mPv',nf(m.pv_power_w,0));
+  setVal('mYd',nf(m.yield_today_kwh,2));
+  setVal('mYt',nf(m.yield_total_kwh,2));
+  setVal('mT',nf(m.inv_temp_c,1));
+}
+meterTick(); setInterval(meterTick,2000);
+</script>
+</body>
+</html>

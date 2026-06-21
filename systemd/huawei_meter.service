@@ -1,0 +1,16 @@
+[Unit]
+Description=Huawei SUN2000 Modbus meter poller (AP interno 192.168.200.1:6607, live JSON)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/huawei-monitor
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/huawei-sun2000-monitor/modbus
+ExecStart=/opt/huawei-sun2000-monitor/.venv/bin/python /opt/huawei-sun2000-monitor/modbus/meter_poller.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
